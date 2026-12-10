@@ -15,6 +15,17 @@ Students can record, view, and analyze their subject-wise attendance and plan ho
 ## Download
 - Prebuilt signed APK: [`SXC-Attendance-v1.0.0.apk`](./SXC-Attendance-v1.0.0.apk) (also available under **Releases**).
 
+## Security & Verification
+- **Play Protect Note:** Because this app is distributed outside the Google Play Store, Android may show *"Play Protect hasn't seen this app before"*. Tap **Scan app** to let Google Play Protect verify it before installing.
+- **SHA-256 (`SXC-Attendance-v1.0.0.apk`):**
+  ```text
+  6bca02b5afbedfbb0ce9e57c6240e904ab31e6fae78c929556c86b7290727889
+  ```
+- **Minimal Permissions Only:**
+  - `INTERNET` — Connects only to `online.sxccal.edu` over HTTPS (`android:usesCleartextTraffic="false"`) when you use Portal Sync.
+  - `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `VIBRATE` — Used strictly for local daily attendance reminders.
+  - **No** access to contacts, camera, location, SMS, microphone, or shared device storage.
+
 ## Repository Structure
 - `AndroidManifest.xml` — App manifest (`com.ankitseth.attendance.app`, `minSdk 24`, `targetSdk 34`).
 - `src/com/ankitseth/attendance/` — Native Android host (`MainActivity.java`, `SxcBridge.java`, `AlarmReceiver.java`, `AttendanceActionReceiver.java`, `AttendanceStateHelper.java`).
