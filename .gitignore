@@ -1,0 +1,4 @@
+build/
+sdk/
+release.jks
+*.idsig

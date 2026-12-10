@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>SXC Attendance</title>
+  <link rel="stylesheet" href="/_antigem/ui.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="src/native-shim.js"></script>
+</head>
+<body>
+<div class="ag-page">
+  <header class="ag-appbar">
+    <div class="appbar-left">
+      <h1 class="ag-appbar-title" id="appbar-title">Today</h1>
+      <div class="ag-appbar-sub" id="appbar-sub">College 6:00 AM – 10:00 AM</div>
+    </div>
+    <div class="ag-appbar-actions">
+      <button class="ag-btn ag-btn-tonal ag-btn-sm" id="btn-quick-sync" title="Sync from SXC Portal">Sync</button>
+    </div>
+  </header>
+
+  <main class="ag-content" id="main-content">
+    <section id="view-today" class="tab-view"></section>
+    <section id="view-subjects" class="tab-view is-hidden"></section>
+    <section id="view-sync" class="tab-view is-hidden"></section>
+    <section id="view-options" class="tab-view is-hidden"></section>
+  </main>
+
+  <nav class="ag-navbar" aria-label="Main navigation">
+    <button class="ag-navbar-item is-active" data-tab="today">
+      <span class="ag-navbar-icon">◷</span>
+      <span class="ag-navbar-label">Today</span>
+    </button>
+    <button class="ag-navbar-item" data-tab="subjects">
+      <span class="ag-navbar-icon">▤</span>
+      <span class="ag-navbar-label">Subjects</span>
+    </button>
+    <button class="ag-navbar-item" data-tab="sync">
+      <span class="ag-navbar-icon">⇅</span>
+      <span class="ag-navbar-label">Update</span>
+    </button>
+    <button class="ag-navbar-item" data-tab="options">
+      <span class="ag-navbar-icon">⚙</span>
+      <span class="ag-navbar-label">Options</span>
+    </button>
+  </nav>
+</div>
+
+<div class="ag-scrim" id="sheet-scrim"></div>
+<div class="ag-sheet" id="modal-sheet" role="dialog" aria-modal="true">
+  <div class="sheet-handle"></div>
+  <div id="sheet-body"></div>
+</div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
