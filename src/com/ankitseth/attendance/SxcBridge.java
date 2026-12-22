@@ -80,6 +80,9 @@ public class SxcBridge {
             conn.setReadTimeout(25000);
             conn.setRequestProperty("User-Agent", MOBILE_UA);
             conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/*,*/*;q=0.8");
+            if (urlStr != null && urlStr.contains("online.sxccal.edu")) {
+                conn.setRequestProperty("Referer", "https://online.sxccal.edu/WebAttn_BCOM/Attendance.aspx");
+            }
 
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);

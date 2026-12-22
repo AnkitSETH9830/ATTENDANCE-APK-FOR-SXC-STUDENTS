@@ -74,6 +74,20 @@ function statusColorHex(status) {
   return '#64748B';
 }
 
+function statusBadgeClass(status) {
+  if (status === 'safe') return 'pct-safe';
+  if (status === 'warning') return 'pct-warning';
+  if (status === 'neutral') return 'pct-neutral';
+  return 'pct-danger';
+}
+
+function statusAdviceClass(status) {
+  if (status === 'safe') return 'advice-safe';
+  if (status === 'warning') return 'advice-warning';
+  if (status === 'neutral') return 'advice-neutral';
+  return 'advice-danger';
+}
+
 function persistAndRender(alsoSyncReminders = false) {
   saveState(state);
   renderAll();
@@ -140,7 +154,7 @@ function renderToday() {
       <div class="ag-row" style="justify-content:space-between;align-items:center;">
         <div style="flex:1;min-width:0;">
           <div style="font-weight:700;font-size:0.9rem;">Enable ${esc(state.settings.reminderTime)} Morning Reminder</div>
-          <div class="ag-caption ag-muted">Get a daily prompt during your 6:00–10:00 AM college window.</div>
+          <div class="ag-caption ag-muted">Get a daily prompt during your ${esc(state.settings.collegeStart)}–${esc(state.settings.collegeEnd)} college window.</div>
         </div>
         <button class="ag-btn ag-btn-sm" id="btn-grant-notif">Allow</button>
       </div>
@@ -159,9 +173,12 @@ function renderToday() {
             const sub = state.subjects.find((s) => s.id === subId);
             if (!sub) return '';
             const st = calcSubjectStats(sub, state.settings.minPercent);
-            const cur = dayLog[idx]?.status || 'pending';
+            const entry = dayLog[idx];
+            const cur = entry && (!entry.subjectId || entry.subjectId === subId) ? (entry.status || 'pending') : 'pending';
             const hint =
-              st.classesNeeded > 0
+              st.status === 'neutral'
+                ? 'No classes yet'
+                : st.classesNeeded > 0
                 ? `Need ${st.classesNeeded} in a row`
                 : st.safeBunks > 0
                 ? `${st.safeBunks} safe bunk${st.safeBunks > 1 ? 's' : ''}`
@@ -228,12 +245,14 @@ function renderToday() {
   });
   container.querySelector('#btn-mark-all-attended')?.addEventListener('click', () => {
     markDayAll(state, selectedDateKey, 'attended');
+    manualDraft.clear();
     AG.device.haptic('success');
     AG.ui.toast('Marked all periods attended');
     persistAndRender();
   });
   container.querySelector('#btn-mark-all-missed')?.addEventListener('click', () => {
     markDayAll(state, selectedDateKey, 'missed');
+    manualDraft.clear();
     AG.device.haptic('warning');
     AG.ui.toast('Marked all periods missed');
     persistAndRender();
@@ -248,6 +267,7 @@ function renderToday() {
       const cur = (state.logs[selectedDateKey] || {})[pIdx]?.status || 'pending';
       const next = cur === target ? 'pending' : target;
       setPeriodStatus(state, selectedDateKey, pIdx, next);
+      manualDraft.clear();
       AG.device.haptic('selection');
       persistAndRender();
     });
@@ -270,10 +290,8 @@ function renderSubjects() {
     .map((sub) => {
       const st = calcSubjectStats(sub, minPct);
       const nextDay = getNextClassDayLabel(sub.id, state.timetable);
-      const badgeCls =
-        st.status === 'safe' ? 'pct-safe' : st.status === 'warning' ? 'pct-warning' : 'pct-danger';
-      const adviceCls =
-        st.status === 'safe' ? 'advice-safe' : st.status === 'warning' ? 'advice-warning' : 'advice-danger';
+      const badgeCls = statusBadgeClass(st.status);
+      const adviceCls = statusAdviceClass(st.status);
       const fillColor = statusColorHex(st.status);
 
       return `
@@ -387,6 +405,7 @@ function renderSubjects() {
       } else {
         AG.device.haptic('warning');
       }
+      manualDraft.clear();
       persistAndRender();
     });
   });
@@ -488,7 +507,7 @@ function renderPortalSyncBody() {
     ${previewHtml}
     <div class="ag-card ag-card-filled" style="padding:14px;display:flex;flex-direction:column;gap:12px;">
       <div>
-        <div style="font-weight:700;font-size:0.98rem;">SXC B.Com Portal Sync</div>
+        <div style="font-weight:700;font-size:0.98rem;">SXC Portal Sync</div>
         <div class="ag-caption ag-muted">Connects directly to online.sxccal.edu. Enter the CAPTCHA below yourself and tap Fetch.</div>
       </div>
 
@@ -509,7 +528,7 @@ function renderPortalSyncBody() {
         </div>
         <div class="field-col">
           <label>Semester</label>
-          <select class="native-select" id="portal-semester">${optHtml(fs?.semesters, p.semester, ['Sem - III'])}</select>
+          <select class="native-select" id="portal-semester">${optHtml(fs?.semesters, p.semester, ['Sem - I', 'Sem - II', 'Sem - III', 'Sem - IV', 'Sem - V', 'Sem - VI'])}</select>
         </div>
       </div>
 
@@ -558,6 +577,14 @@ function bindPortalEvents(container) {
 
   container.querySelector('#portal-roll')?.addEventListener('input', (e) => {
     state.portal.rollNo = e.target.value.trim();
+    saveState(state);
+  });
+
+  ['#portal-session', '#portal-stream', '#portal-semester'].forEach((sel) => {
+    container.querySelector(sel)?.addEventListener('change', () => {
+      readFields();
+      saveState(state);
+    });
   });
 
   container.querySelector('#portal-year')?.addEventListener('change', async () => {
@@ -641,6 +668,7 @@ function bindPortalEvents(container) {
       semester: state.portal.semester,
     });
     portalUi.previewResult = null;
+    manualDraft.clear();
     saveState(state);
     AG.device.haptic('success');
     const extra = summary.removed > 0 ? ` (removed ${summary.removed} old)` : '';
@@ -816,6 +844,7 @@ function bindScreenshotEvents(container) {
     applyImportedRows(state, ocrUi.rows);
     ocrUi.rows = null;
     ocrUi.status = '';
+    manualDraft.clear();
     saveState(state);
     AG.device.haptic('success');
     AG.ui.toast('Attendance updated from screenshot');
@@ -972,7 +1001,7 @@ function renderOptions() {
 
       <div class="ag-row" style="justify-content:space-between;align-items:center;">
         <div>
-          <div style="font-weight:600;">10:05 AM Follow-up Check</div>
+          <div style="font-weight:600;">${esc(s.followUpTime || '10:05')} Follow-up Check</div>
           <div class="ag-caption ag-muted">Notifies after college ends only if today is still unlogged</div>
         </div>
         <input type="checkbox" class="ag-switch" id="opt-followup-enabled" ${s.followUpEnabled ? 'checked' : ''}>
@@ -998,7 +1027,7 @@ function renderOptions() {
           <input class="native-input" id="opt-roll" value="${esc(state.portal.rollNo)}">
         </div>
       </div>
-      <button class="ag-btn ag-btn-outlined" id="btn-open-timetable-opt">Configure Mon–Sat Timetable</button>
+      <button class="ag-btn ag-btn-outlined" id="btn-open-timetable-opt">Configure Weekly Timetable</button>
       <button class="ag-btn ag-btn-danger ag-btn-text" id="btn-reset-baseline">Reset to 10/12/2026 Baseline</button>
     </div>
   `;
@@ -1084,6 +1113,9 @@ function renderOptions() {
     });
     if (!ok) return;
     state = createDefaultState();
+    manualDraft.clear();
+    portalUi.previewResult = null;
+    ocrUi.rows = null;
     persistAndRender(true);
     AG.ui.toast('Restored baseline');
   });
@@ -1117,7 +1149,7 @@ function openSubjectDetailSheet(sub) {
         <div style="font-weight:800;font-size:1.05rem;">${esc(sub.name)}</div>
         <div class="ag-caption ag-muted">${esc(sub.code)} • ${st.attended}/${st.delivered} (${st.pct.toFixed(2)}%)</div>
       </div>
-      <div class="advice-box ${st.status === 'safe' ? 'advice-safe' : st.status === 'warning' ? 'advice-warning' : 'advice-danger'}">
+      <div class="advice-box ${statusAdviceClass(st.status)}">
         ${esc(st.advice)}
       </div>
       <div>
@@ -1181,7 +1213,23 @@ function openTimetableSheet(initialDow) {
     });
     document.querySelectorAll('[data-tt-del]').forEach((btn) => {
       btn.onclick = () => {
-        state.timetable[activeDow].splice(Number(btn.dataset.ttDel), 1);
+        const delIdx = Number(btn.dataset.ttDel);
+        state.timetable[activeDow].splice(delIdx, 1);
+        // Re-index logged period entries for dates matching activeDow so indices stay aligned.
+        if (state.logs && typeof state.logs === 'object') {
+          for (const dateKey of Object.keys(state.logs)) {
+            if (parseDateKey(dateKey).getDay() !== activeDow) continue;
+            const oldLog = state.logs[dateKey] || {};
+            const nextLog = {};
+            for (const [k, v] of Object.entries(oldLog)) {
+              const i = Number(k);
+              if (i < delIdx) nextLog[i] = v;
+              else if (i > delIdx) nextLog[i - 1] = v;
+            }
+            if (Object.keys(nextLog).length > 0) state.logs[dateKey] = nextLog;
+            else delete state.logs[dateKey];
+          }
+        }
         saveState(state);
         renderSheet();
       };
@@ -1268,6 +1316,7 @@ AG.on('storage', () => {
 });
 
 AG.on('resume', () => {
+  if (currentTab === 'sync') return; // preserve in-progress CAPTCHA / manual draft / OCR review
   state = loadState();
   renderAll();
 });

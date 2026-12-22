@@ -291,9 +291,15 @@ html[data-theme="dark"] {
   color: #B91C1C;
 }
 
+.pct-neutral {
+  background: rgba(100, 116, 139, 0.16);
+  color: #475569;
+}
+
 html[data-theme="dark"] .pct-safe { color: #4ADE80; }
 html[data-theme="dark"] .pct-warning { color: #FBBF24; }
 html[data-theme="dark"] .pct-danger { color: #F87171; }
+html[data-theme="dark"] .pct-neutral { color: #CBD5E1; }
 
 .meter-wrap {
   position: relative;
@@ -341,9 +347,15 @@ html[data-theme="dark"] .pct-danger { color: #F87171; }
   color: #B91C1C;
 }
 
+.advice-neutral {
+  background: rgba(100, 116, 139, 0.12);
+  color: #475569;
+}
+
 html[data-theme="dark"] .advice-safe { color: #86EFAC; }
 html[data-theme="dark"] .advice-warning { color: #FCD34D; }
 html[data-theme="dark"] .advice-danger { color: #FCA5A5; }
+html[data-theme="dark"] .advice-neutral { color: #CBD5E1; }
 
 .subject-foot {
   display: flex;
