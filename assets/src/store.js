@@ -370,6 +370,142 @@ export function makeCodeFromName(name) {
   return words.map((w) => w[0]).join('').slice(0, 5);
 }
 
+function normSubjectName(str) {
+  return String(str || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function makeUniqueCode(name, usedCodes) {
+  const base = makeCodeFromName(name);
+  if (!usedCodes.has(base)) {
+    usedCodes.add(base);
+    return base;
+  }
+  let n = 2;
+  while (usedCodes.has(`${base}${n}`)) n += 1;
+  const code = `${base}${n}`;
+  usedCodes.add(code);
+  return code;
+}
+
+/**
+ * Portal Sync — treat the college website as the single source of truth.
+ * Completely replaces state.subjects with the exact subjects, names, and
+ * attendance returned by the portal so semester switches (e.g. Sem III -> IV)
+ * and different students/streams (e.g. B.Com vs CS) leave zero stale subjects.
+ */
+export function syncSubjectsFromPortal(state, portalRows, meta = {}) {
+  const oldSubjects = Array.isArray(state.subjects) ? state.subjects : [];
+  const oldByNorm = new Map();
+  for (const s of oldSubjects) {
+    const key = normSubjectName(s.name);
+    if (key && !oldByNorm.has(key)) oldByNorm.set(key, s);
+  }
+
+  const usedCodes = new Set();
+  const usedIds = new Set();
+  const nextSubjects = [];
+  let matchedCount = 0;
+
+  for (const row of portalRows) {
+    const cleanName = String(row.name || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (!cleanName) continue;
+    const A = Math.max(0, parseInt(row.attended, 10) || 0);
+    const D = Math.max(A, parseInt(row.delivered, 10) || 0);
+    const normKey = normSubjectName(cleanName);
+    const existing = oldByNorm.get(normKey) || null;
+
+    let id;
+    let code;
+    if (existing && !usedIds.has(existing.id)) {
+      id = existing.id;
+      code = existing.code && !usedCodes.has(existing.code)
+        ? (usedCodes.add(existing.code), existing.code)
+        : makeUniqueCode(cleanName, usedCodes);
+      matchedCount += 1;
+    } else {
+      code = makeUniqueCode(cleanName, usedCodes);
+      const idBase = code.toLowerCase().replace(/[^a-z0-9]/g, '') || 'sub';
+      id = idBase;
+      let suffix = 2;
+      while (usedIds.has(id)) {
+        id = `${idBase}_${suffix}`;
+        suffix += 1;
+      }
+    }
+    usedIds.add(id);
+
+    nextSubjects.push({
+      id,
+      code,
+      name: cleanName,
+      attended: A,
+      delivered: D,
+      months: row.months && Object.keys(row.months).length > 0 ? row.months : {},
+    });
+  }
+
+  const prevRoll = String(state.portal?.rollNo || '').trim();
+  const nextRoll = String(meta.rollNo || prevRoll).trim();
+  const prevSem = String(state.portal?.semester || '').trim();
+  const nextSem = String(meta.semester || prevSem).trim();
+  const prevStream = String(state.portal?.stream || '').trim();
+  const nextStream = String(meta.stream || prevStream).trim();
+
+  const identityChanged =
+    (nextRoll && prevRoll && nextRoll !== prevRoll) ||
+    (nextSem && prevSem && nextSem !== prevSem) ||
+    (nextStream && prevStream && nextStream !== prevStream);
+
+  const removedCount = Math.max(0, oldSubjects.length - matchedCount);
+  const validIds = new Set(nextSubjects.map((s) => s.id));
+
+  // Replace subjects completely — old/removed semester subjects never remain.
+  state.subjects = nextSubjects;
+
+  // Prune any timetable slots referencing subjects that no longer exist.
+  const nextTimetable = {};
+  for (let d = 0; d < 7; d += 1) {
+    const list = Array.isArray(state.timetable?.[d]) ? state.timetable[d] : [];
+    nextTimetable[d] = identityChanged ? [] : list.filter((sid) => validIds.has(sid));
+  }
+  state.timetable = nextTimetable;
+
+  // Reset stale period logs if student/semester/stream changed or subject set swapped completely.
+  if (identityChanged || matchedCount === 0) {
+    state.logs = {};
+  } else if (state.logs && typeof state.logs === 'object') {
+    for (const dateKey of Object.keys(state.logs)) {
+      const dayLog = state.logs[dateKey] || {};
+      for (const periodIdx of Object.keys(dayLog)) {
+        if (!validIds.has(dayLog[periodIdx]?.subjectId)) {
+          delete dayLog[periodIdx];
+        }
+      }
+      if (Object.keys(dayLog).length === 0) delete state.logs[dateKey];
+    }
+  }
+
+  if (meta.asOnDate) state.portal.asOnDate = meta.asOnDate;
+  if (meta.studentName) state.portal.studentName = meta.studentName;
+  if (meta.rollNo) state.portal.rollNo = meta.rollNo;
+  if (meta.session) state.portal.session = meta.session;
+  if (meta.stream) state.portal.stream = meta.stream;
+  if (meta.year) state.portal.year = meta.year;
+  if (meta.semester) state.portal.semester = meta.semester;
+  state.portal.lastSyncAt = Date.now();
+
+  return {
+    count: nextSubjects.length,
+    matched: matchedCount,
+    removed: removedCount,
+    resetSchedule: identityChanged,
+  };
+}
+
 /**
  * Apply confirmed rows from Portal Sync or Screenshot OCR to state.subjects.
  */

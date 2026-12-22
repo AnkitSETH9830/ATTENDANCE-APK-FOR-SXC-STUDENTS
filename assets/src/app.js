@@ -18,6 +18,7 @@ import {
   saveState,
   setPeriodStatus,
   syncReminders,
+  syncSubjectsFromPortal,
   toDateKey,
 } from './store.js';
 import {
@@ -473,10 +474,11 @@ function renderPortalSyncBody() {
         <div>
           <div style="font-weight:700;font-size:1rem;">Fetched Attendance (${esc(res.asOnDate || 'Latest')})</div>
           <div class="ag-caption ag-muted">${esc(res.studentName || p.studentName)} • Roll ${esc(res.rollNo || p.rollNo)}</div>
+          <div class="ag-caption ag-muted" style="margin-top:4px;">Website is source of truth: applying replaces your subject list with these ${res.subjects.length} subjects.</div>
         </div>
         <div>${rowsHtml}</div>
         <div class="ag-row">
-          <button class="ag-btn ag-grow" id="btn-apply-portal">Apply All to My Subjects</button>
+          <button class="ag-btn ag-grow" id="btn-apply-portal">Sync & Replace Subjects (${res.subjects.length})</button>
           <button class="ag-btn ag-btn-text" id="btn-discard-portal">Discard</button>
         </div>
       </div>`;
@@ -629,15 +631,20 @@ function bindPortalEvents(container) {
   container.querySelector('#btn-apply-portal')?.addEventListener('click', () => {
     const res = portalUi.previewResult;
     if (!res) return;
-    const updated = applyImportedRows(state, res.subjects, {
+    const summary = syncSubjectsFromPortal(state, res.subjects, {
       asOnDate: res.asOnDate,
       studentName: res.studentName,
-      rollNo: res.rollNo,
+      rollNo: res.rollNo || state.portal.rollNo,
+      session: state.portal.session,
+      stream: state.portal.stream,
+      year: state.portal.year,
+      semester: state.portal.semester,
     });
     portalUi.previewResult = null;
     saveState(state);
     AG.device.haptic('success');
-    AG.ui.toast(`Updated ${updated.length} subjects from portal`);
+    const extra = summary.removed > 0 ? ` (removed ${summary.removed} old)` : '';
+    AG.ui.toast(`Synced ${summary.count} subjects from portal${extra}`);
     switchTab('subjects');
   });
 
