@@ -170,8 +170,11 @@ export async function submitPortalAttendance(formState, values) {
 export function parseAttendanceViewDocument(doc) {
   const fullText = doc.body?.textContent || '';
   const asOnMatch = fullText.match(/AS ON\s+(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-  const nameMatch = fullText.match(/NAME\s*:\s*([A-Z0-9 .'-]+?)(?=\s+COURSE|\s+ROLL|\n|$)/i);
+  const nameMatch = fullText.match(/NAME\s*:\s*([A-Z0-9 .'-]+?)(?=\s+COURSE|\s+DEPARTMENT|\s+ROLL|\n|$)/i);
   const rollMatch = fullText.match(/ROLL NO\s*:\s*([A-Z0-9]+)/i);
+  const courseMatch = fullText.match(/COURSE\s*:\s*([A-Z0-9-]+)/i);
+  const yearMatch = fullText.match(/CURRENT YEAR\s*:\s*(\d+)/i);
+  const semMatch = fullText.match(/SEMESTER\s*[-:]\s*(Sem\s*-\s*[IVX0-9]+)/i);
 
   const tables = Array.from(doc.querySelectorAll('table'));
   let targetTable = null;
@@ -199,7 +202,9 @@ export function parseAttendanceViewDocument(doc) {
     // Header row containing month names
     const upperCells = cells.map((c) => c.toUpperCase());
     if (upperCells[0] === 'SUBJECT' && upperCells.includes('TOTAL')) {
-      monthNames = upperCells.slice(1, upperCells.indexOf('TOTAL'));
+      monthNames = upperCells
+        .slice(1, upperCells.indexOf('TOTAL'))
+        .filter((h) => h && h !== 'ADJUSTMENT');
       continue;
     }
     if (upperCells.includes('A/D') && upperCells.includes('PERC')) continue;
@@ -250,6 +255,9 @@ export function parseAttendanceViewDocument(doc) {
     asOnDate: asOnMatch ? asOnMatch[1] : '',
     studentName: nameMatch ? nameMatch[1].trim() : '',
     rollNo: rollMatch ? rollMatch[1].trim() : '',
+    stream: courseMatch ? courseMatch[1].trim().toUpperCase() : '',
+    year: yearMatch ? yearMatch[1].trim() : '',
+    semester: semMatch ? semMatch[1].replace(/\s+/g, ' ').trim() : '',
     subjects,
     grandTotal,
   };

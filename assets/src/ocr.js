@@ -1,7 +1,6 @@
 /**
  * Offline Screenshot OCR (via bundled Tesseract.js) and raw table text parser for AttendanceView.aspx.
  */
-import { findMatchingSubject } from './store.js';
 
 let tesseractReadyPromise = null;
 
@@ -71,7 +70,8 @@ export async function parseAttendanceScreenshot(imageUrl, existingSubjects, onPr
   try {
     const { data } = await worker.recognize(processedBlob);
     const rows = parseOcrOrPastedText(data.text, existingSubjects);
-    return { rawText: data.text, rows };
+    const meta = extractMetaFromOcrText(data.text);
+    return { rawText: data.text, rows, meta };
   } finally {
     await worker.terminate().catch(() => {});
   }
@@ -101,34 +101,77 @@ function extractRatiosFromLine(line) {
 
 /**
  * Parse either OCR text or user-pasted AttendanceView table text into editable subject rows.
+ * Website/screenshot is the source of truth: when subjects are detected, ONLY the
+ * detected subjects are returned so old-semester subjects are never mixed in.
  */
+function cleanOcrSubjectLabel(raw) {
+  let label = String(raw || '')
+    .replace(/\d+.*$/, '')
+    .replace(/[^A-Z0-9 &'()-]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+
+  // Strip stray trailing OCR artifacts misread from table borders / "8/14" (e.g. "GNA", "AIA", "AID", single letters).
+  label = label.replace(/\s+(?:A\/?D|PERC|GNA|AIA|AID|NA|II|III|IV|V|VI)$/i, (m) => {
+    const token = m.trim().toUpperCase();
+    // Keep real Roman numerals at the end of a subject name.
+    if (['II', 'III', 'IV', 'V', 'VI'].includes(token)) return m;
+    return '';
+  });
+  label = label.replace(/\s+[A-Z]$/i, '').trim();
+  return label;
+}
+
+export function extractMetaFromOcrText(text) {
+  const full = String(text || '');
+  const asOnMatch = full.match(/AS\s+ON\s+(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+  const nameMatch = full.match(/NAME\s*:\s*([A-Z .'-]+?)(?=\s+COURSE|\s+DEPARTMENT|\s+ROLL|\n|$)/i);
+  const rollMatch = full.match(/ROLL\s*NO\s*:\s*([A-Z0-9]+)/i);
+  const courseMatch = full.match(/COURSE\s*:\s*([A-Z0-9-]+)/i);
+  const yearMatch = full.match(/CURRENT\s*YEAR\s*:\s*(\d+)/i);
+  const semMatch = full.match(/SEMESTER\s*[-:]\s*(Sem\s*-\s*[IVX0-9]+)/i);
+  return {
+    asOnDate: asOnMatch ? asOnMatch[1].trim() : '',
+    studentName: nameMatch ? nameMatch[1].replace(/\s+/g, ' ').trim().toUpperCase() : '',
+    rollNo: rollMatch ? rollMatch[1].trim() : '',
+    stream: courseMatch ? courseMatch[1].trim().toUpperCase() : '',
+    year: yearMatch ? yearMatch[1].trim() : '',
+    semester: semMatch ? semMatch[1].replace(/\s+/g, ' ').trim() : '',
+  };
+}
+
 export function parseOcrOrPastedText(text, existingSubjects = []) {
   const lines = String(text || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const matchedMap = new Map();
-  const extraRows = [];
+  const detectedRows = [];
+  const seenNorm = new Set();
+
+  const normKey = (s) =>
+    String(s || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9 ]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    if (/^(STUDENTS|NAME\s*:|ROLL|SUBJECT|NOTE\s*:|BACK|DISCLAIMER|TOTAL\b)/i.test(line)) continue;
+    if (/^(STUDENTS|NAME\s*:|ROLL|COURSE\s*:|DEPARTMENT\s*:|SUBJECT|NOTE\s*:|BACK|DISCLAIMER|TOTAL\b|ST\.?\s*XAVIER)/i.test(line)) {
+      continue;
+    }
 
-    // Combine wrapped two-line subject rows (e.g. "INFORMATION TECHNOLOGY SKILLS" + "FOR BUSINESS")
-    const combined = i + 1 < lines.length && /^[A-Z ]{3,}$/.test(lines[i + 1])
-      ? `${line} ${lines[i + 1]}`
-      : line;
-
-    const matched = findMatchingSubject(existingSubjects, combined);
     const ratios = extractRatiosFromLine(line).filter((r) => r.d > 0 && r.a <= r.d);
 
-    // Pick the largest Delivered ratio on the row as TOTAL A/D, or sum monthly ratios if TOTAL was garbled
+    // Handle wrapped two-line subject rows where the label is on line i and the ratios are on line i+1
+    let label = cleanOcrSubjectLabel(line);
     let bestRatio = null;
+
     if (ratios.length > 0) {
       const sorted = [...ratios].sort((x, y) => y.d - x.d);
       bestRatio = sorted[0];
-      // If multiple smaller monthly ratios sum up higher than bestRatio.d, use their sum!
       if (ratios.length >= 2) {
         const withoutLargest = sorted.slice(1);
         const sumA = withoutLargest.reduce((s, r) => s + r.a, 0);
@@ -137,44 +180,44 @@ export function parseOcrOrPastedText(text, existingSubjects = []) {
           bestRatio = { a: sumA, d: sumD };
         }
       }
-    }
-
-    if (matched && !matchedMap.has(matched.id)) {
-      matchedMap.set(matched.id, {
-        targetId: matched.id,
-        name: matched.name,
-        code: matched.code,
-        attended: bestRatio ? bestRatio.a : matched.attended,
-        delivered: bestRatio ? bestRatio.d : matched.delivered,
-        detected: Boolean(bestRatio),
-      });
-    } else if (!matched && bestRatio) {
-      const label = line.replace(/\d+.*$/, '').trim();
-      if (label.length >= 4) {
-        extraRows.push({
-          targetId: null,
-          name: label,
-          code: '',
-          attended: bestRatio.a,
-          delivered: bestRatio.d,
-          detected: true,
-        });
+      // If previous line was pure uppercase text with no ratios, prepend it (wrapped subject name)
+      if (i > 0) {
+        const prev = lines[i - 1];
+        const prevRatios = extractRatiosFromLine(prev);
+        if (
+          prevRatios.length === 0 &&
+          /^[A-Z][A-Z &'-]{3,}$/i.test(prev) &&
+          !/^(STUDENTS|NAME|ROLL|COURSE|DEPARTMENT|SUBJECT|NOTE|BACK|DISCLAIMER|TOTAL|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|ADJUSTMENT)/i.test(prev)
+        ) {
+          const prevLabel = cleanOcrSubjectLabel(prev);
+          if (prevLabel && !label.startsWith(prevLabel)) {
+            label = `${prevLabel} ${label}`.trim();
+          }
+        }
       }
     }
+
+    if (!bestRatio || label.length < 4) continue;
+
+    // Exact match only against existing subjects (never fuzzy-collide -1 vs -2)
+    const exactMatch = existingSubjects.find((s) => normKey(s.name) === normKey(label)) || null;
+    const key = normKey(exactMatch ? exactMatch.name : label);
+    if (!key || seenNorm.has(key)) continue;
+    seenNorm.add(key);
+
+    detectedRows.push({
+      targetId: exactMatch ? exactMatch.id : null,
+      name: exactMatch ? exactMatch.name : label,
+      code: exactMatch ? exactMatch.code : '',
+      attended: bestRatio.a,
+      delivered: bestRatio.d,
+      detected: true,
+    });
   }
 
-  // Ensure every existing subject appears in the review table so user can verify all 6 easily
-  const result = existingSubjects.map((s) => {
-    if (matchedMap.has(s.id)) return matchedMap.get(s.id);
-    return {
-      targetId: s.id,
-      name: s.name,
-      code: s.code,
-      attended: s.attended,
-      delivered: s.delivered,
-      detected: false,
-    };
-  });
+  // If OCR detected real rows from the screenshot, return ONLY those rows (website = bible).
+  if (detectedRows.length > 0) return detectedRows;
 
-  return [...result, ...extraRows];
+  // Fallback when nothing could be parsed: return empty list so UI prompts user clearly.
+  return [];
 }

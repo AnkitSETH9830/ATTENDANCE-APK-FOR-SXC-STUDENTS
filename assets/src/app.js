@@ -27,7 +27,7 @@ import {
   reloadSemestersForYear,
   submitPortalAttendance,
 } from './portal.js';
-import { parseAttendanceScreenshot, parseOcrOrPastedText } from './ocr.js';
+import { extractMetaFromOcrText, parseAttendanceScreenshot, parseOcrOrPastedText } from './ocr.js';
 
 const AG = window.AntiGem;
 
@@ -52,6 +52,7 @@ const ocrUi = {
   error: '',
   imageUrl: '',
   rows: null,
+  meta: null,
   rawText: '',
   showPaste: false,
   pasteText: '',
@@ -663,9 +664,9 @@ function bindPortalEvents(container) {
       studentName: res.studentName,
       rollNo: res.rollNo || state.portal.rollNo,
       session: state.portal.session,
-      stream: state.portal.stream,
-      year: state.portal.year,
-      semester: state.portal.semester,
+      stream: res.stream || state.portal.stream,
+      year: res.year || state.portal.year,
+      semester: res.semester || state.portal.semester,
     });
     portalUi.previewResult = null;
     manualDraft.clear();
@@ -713,14 +714,14 @@ async function initPortalSession() {
 }
 
 function renderScreenshotBody() {
-  const reviewRows = ocrUi.rows
+  const reviewRows = ocrUi.rows && ocrUi.rows.length > 0
     ? ocrUi.rows
         .map(
           (r, i) => `
       <div class="review-row">
         <div>
-          <div class="review-name">${esc(r.name)}</div>
-          <div class="review-sub">${r.detected ? 'Detected from image' : 'Kept current (edit if needed)'}</div>
+          <input class="native-input" style="font-size:0.82rem;font-weight:700;padding:6px 8px;" data-ocr-name="${i}" value="${esc(r.name)}">
+          <div class="review-sub">Detected from screenshot</div>
         </div>
         <input class="native-input num-box" type="number" min="0" data-ocr-idx="${i}" data-field="attended" value="${r.attended}">
         <input class="native-input num-box" type="number" min="0" data-ocr-idx="${i}" data-field="delivered" value="${r.delivered}">
@@ -760,8 +761,9 @@ function renderScreenshotBody() {
     </div>
 
     ${
-      ocrUi.rows
+      ocrUi.rows && ocrUi.rows.length > 0
         ? `<div class="ag-card ag-card-elevated" style="padding:14px;display:flex;flex-direction:column;gap:10px;">
+            <div class="ag-caption ag-muted">Website is source of truth: applying replaces your entire subject list with these ${ocrUi.rows.length} subjects.</div>
             <div style="display:grid;grid-template-columns:1fr 68px 68px;gap:8px;font-size:0.75rem;font-weight:700;color:var(--ag-on-surface-variant);">
               <span>Subject</span>
               <span style="text-align:center;">Attend</span>
@@ -769,7 +771,7 @@ function renderScreenshotBody() {
             </div>
             <div>${reviewRows}</div>
             <div class="ag-row">
-              <button class="ag-btn ag-grow" id="btn-apply-ocr">Confirm & Apply</button>
+              <button class="ag-btn ag-grow" id="btn-apply-ocr">Sync & Replace Subjects (${ocrUi.rows.length})</button>
               <button class="ag-btn ag-btn-text" id="btn-clear-ocr">Clear</button>
             </div>
           </div>`
@@ -794,8 +796,14 @@ function bindScreenshotEvents(container) {
       return;
     }
     ocrUi.rows = parseOcrOrPastedText(ocrUi.pasteText, state.subjects);
-    ocrUi.status = 'Parsed pasted text — review numbers below before saving.';
-    ocrUi.error = '';
+    ocrUi.meta = extractMetaFromOcrText(ocrUi.pasteText);
+    if (ocrUi.rows.length === 0) {
+      ocrUi.error = 'No subject attendance rows detected in pasted text. Copy the full AttendanceView table and try again.';
+      ocrUi.status = '';
+    } else {
+      ocrUi.status = `Detected ${ocrUi.rows.length} subjects — verify names/numbers and tap Sync & Replace.`;
+      ocrUi.error = '';
+    }
     renderSync();
   });
 
@@ -816,9 +824,15 @@ function bindScreenshotEvents(container) {
         if (cap) cap.textContent = msg;
       });
       ocrUi.rows = res.rows;
+      ocrUi.meta = res.meta || null;
       ocrUi.rawText = res.rawText;
-      ocrUi.status = 'Extraction complete — verify A/D counts below and tap Confirm & Apply.';
-      AG.device.haptic('success');
+      if (res.rows.length === 0) {
+        ocrUi.error = 'Could not detect subject rows from this screenshot. Try Portal Sync or crop tighter around the table.';
+        ocrUi.status = '';
+      } else {
+        ocrUi.status = `Detected ${res.rows.length} subjects — verify names & A/D counts, then tap Sync & Replace.`;
+      }
+      AG.device.haptic(res.rows.length > 0 ? 'success' : 'warning');
     } catch (e) {
       ocrUi.error = e.message || 'Could not read screenshot';
       ocrUi.status = '';
@@ -827,6 +841,15 @@ function bindScreenshotEvents(container) {
       ocrUi.busy = false;
       renderSync();
     }
+  });
+
+  container.querySelectorAll('[data-ocr-name]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.ocrName);
+      if (ocrUi.rows && ocrUi.rows[idx]) {
+        ocrUi.rows[idx].name = inp.value;
+      }
+    });
   });
 
   container.querySelectorAll('[data-ocr-idx]').forEach((inp) => {
@@ -840,19 +863,22 @@ function bindScreenshotEvents(container) {
   });
 
   container.querySelector('#btn-apply-ocr')?.addEventListener('click', () => {
-    if (!ocrUi.rows) return;
-    applyImportedRows(state, ocrUi.rows);
+    if (!ocrUi.rows || ocrUi.rows.length === 0) return;
+    const summary = syncSubjectsFromPortal(state, ocrUi.rows, ocrUi.meta || {});
     ocrUi.rows = null;
+    ocrUi.meta = null;
     ocrUi.status = '';
     manualDraft.clear();
     saveState(state);
     AG.device.haptic('success');
-    AG.ui.toast('Attendance updated from screenshot');
+    const extra = summary.removed > 0 ? ` (removed ${summary.removed} old)` : '';
+    AG.ui.toast(`Synced ${summary.count} subjects${extra}`);
     switchTab('subjects');
   });
 
   container.querySelector('#btn-clear-ocr')?.addEventListener('click', () => {
     ocrUi.rows = null;
+    ocrUi.meta = null;
     ocrUi.imageUrl = '';
     ocrUi.status = '';
     ocrUi.error = '';

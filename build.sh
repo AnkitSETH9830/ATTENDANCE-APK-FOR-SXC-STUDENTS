@@ -41,7 +41,7 @@ fi
 apksigner sign --ks "$KEYSTORE" --ks-key-alias sxc_attendance \
   --ks-pass pass:sxc_release_2026 --key-pass pass:sxc_release_2026 \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-  --out SXC-Attendance-v1.1.1.apk build/aligned.apk
+  --out SXC-Attendance-v1.1.2.apk build/aligned.apk
 
-apksigner verify --verbose SXC-Attendance-v1.1.1.apk
-echo "Built $BASE/SXC-Attendance-v1.1.1.apk"
+apksigner verify --verbose SXC-Attendance-v1.1.2.apk
+echo "Built $BASE/SXC-Attendance-v1.1.2.apk"
