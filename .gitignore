@@ -2,3 +2,31 @@ build/
 sdk/
 release.jks
 *.idsig
+
+# Secrets & local environment (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa
+id_ed25519
+
+# Dependencies, builds & heavy binaries
+node_modules/
+.venv/
+venv/
+__pycache__/
+dist/
+*.apk
+*.xapk
+*.aab
+*.zip
+
+# OS / editor junk
+.DS_Store
+*.swp
+*.tmp~
